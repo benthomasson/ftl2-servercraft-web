@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ftl2-servercraft-web"
+version = "0.1.0"
+description = "Three-tier server management: FastAPI API + worker + Vello PWA"
+license = "Apache-2.0"
+requires-python = ">=3.13"
+authors = [{ name = "Ben" }]
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.34.0",
+    "httpx>=0.28.0",
+    "aiosqlite>=0.21.0",
+]
+
+[project.scripts]
+servercraft-web = "servercraft_web:cli"
+servercraft-worker = "servercraft_web.worker:cli"
+
+[tool.hatch.build.targets.wheel]
+packages = ["servercraft_web"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
