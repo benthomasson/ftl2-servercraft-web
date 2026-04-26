@@ -1,19 +1,40 @@
 """Worker job runner — polls API for pending jobs, dispatches CLI commands."""
 
 import json
+import os
 import subprocess
 import time
+from pathlib import Path
 
 import httpx
 
-# Maps job command to CLI subcommand
+FTL2_SERVERCRAFT_DIR = Path.home() / "git" / "ftl2-servercraft"
+FTL2_SERVERCRAFT_BIN = FTL2_SERVERCRAFT_DIR / ".venv" / "bin" / "ftl2-servercraft"
+
 COMMAND_MAP = {
-    "launch": ["ftl2-servercraft", "launch"],
-    "stop": ["ftl2-servercraft", "stop"],
-    "backup": ["ftl2-servercraft", "backup"],
-    "verify": ["ftl2-servercraft", "verify"],
-    "reconfigure": ["ftl2-servercraft", "reconfigure"],
+    "launch": [str(FTL2_SERVERCRAFT_BIN), "launch"],
+    "stop": [str(FTL2_SERVERCRAFT_BIN), "stop"],
+    "backup": [str(FTL2_SERVERCRAFT_BIN), "backup"],
+    "verify": [str(FTL2_SERVERCRAFT_BIN), "verify"],
+    "reconfigure": [str(FTL2_SERVERCRAFT_BIN), "reconfigure"],
 }
+
+
+def _load_env() -> dict[str, str]:
+    """Load environment variables from ftl2-servercraft .env file."""
+    env = dict(os.environ)
+    dotenv = FTL2_SERVERCRAFT_DIR / ".env"
+    if dotenv.exists():
+        for line in dotenv.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[7:]
+            if "=" in line:
+                key, _, value = line.partition("=")
+                env[key.strip()] = value.strip().strip("'\"")
+    return env
 
 
 def _build_cli_args(command: str, server_name: str, params: dict | None) -> list[str]:
@@ -22,8 +43,8 @@ def _build_cli_args(command: str, server_name: str, params: dict | None) -> list
     base.append(server_name)
 
     if params:
-        if params.get("restore"):
-            base.append("--restore")
+        if params.get("fresh"):
+            base.append("--fresh")
 
     return base
 
@@ -41,12 +62,16 @@ def _run_job(client: httpx.Client, api_url: str, job: dict) -> None:
     # Build CLI command
     cli_args = _build_cli_args(command, server_name, params)
 
+    env = _load_env()
+
     try:
         proc = subprocess.Popen(
             cli_args,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            cwd=str(FTL2_SERVERCRAFT_DIR),
+            env=env,
         )
 
         log_buffer = []
