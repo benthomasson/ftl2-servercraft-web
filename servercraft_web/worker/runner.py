@@ -49,6 +49,20 @@ SERVER_STATUS_ON_START = {
 }
 
 
+def _get_server_ip(server_name: str) -> str | None:
+    """Read the ftl2-servercraft state file to find the server's IP after provisioning."""
+    for state_file in FTL2_SERVERCRAFT_DIR.glob("servers/**/.ftl2-state.json"):
+        try:
+            data = json.loads(state_file.read_text())
+            resource = data.get("resources", {}).get(server_name, {})
+            ipv4 = resource.get("ipv4", [])
+            if ipv4:
+                return ipv4[0]
+        except (json.JSONDecodeError, OSError):
+            continue
+    return None
+
+
 def _load_env() -> dict[str, str]:
     """Load environment variables from ftl2-servercraft .env file."""
     env = dict(os.environ)
@@ -132,8 +146,12 @@ def _run_job(client: httpx.Client, api_url: str, job: dict) -> None:
                 "result_json": json.dumps({"exit_code": 0}),
             })
             if command in SERVER_STATUS_ON_SUCCESS:
-                client.patch(f"{api_url}/servers/{server_name}/status",
-                             json={"status": SERVER_STATUS_ON_SUCCESS[command]})
+                update = {"status": SERVER_STATUS_ON_SUCCESS[command]}
+                if command in ("launch", "reconfigure"):
+                    ip = _get_server_ip(server_name)
+                    if ip:
+                        update["ip_address"] = ip
+                client.patch(f"{api_url}/servers/{server_name}/status", json=update)
         else:
             log.info("Job %d failed with exit code %d", job_id, proc.returncode)
             client.patch(f"{api_url}/jobs/{job_id}", json={
