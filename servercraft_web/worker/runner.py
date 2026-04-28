@@ -37,6 +37,17 @@ COMMAND_MAP = {
     "reconfigure": [str(FTL2_SERVERCRAFT_BIN), "reconfigure"],
 }
 
+SERVER_STATUS_ON_SUCCESS = {
+    "launch": "running",
+    "stop": "stopped",
+    "reconfigure": "running",
+}
+
+SERVER_STATUS_ON_START = {
+    "launch": "launching",
+    "stop": "stopping",
+}
+
 
 def _load_env() -> dict[str, str]:
     """Load environment variables from ftl2-servercraft .env file."""
@@ -79,6 +90,10 @@ def _run_job(client: httpx.Client, api_url: str, job: dict) -> None:
 
     client.patch(f"{api_url}/jobs/{job_id}", json={"status": "running"})
 
+    if command in SERVER_STATUS_ON_START:
+        client.patch(f"{api_url}/servers/{server_name}/status",
+                     json={"status": SERVER_STATUS_ON_START[command]})
+
     cli_args = _build_cli_args(command, server_name, params)
     log.info("CLI: %s", " ".join(cli_args))
 
@@ -116,12 +131,18 @@ def _run_job(client: httpx.Client, api_url: str, job: dict) -> None:
                 "status": "completed",
                 "result_json": json.dumps({"exit_code": 0}),
             })
+            if command in SERVER_STATUS_ON_SUCCESS:
+                client.patch(f"{api_url}/servers/{server_name}/status",
+                             json={"status": SERVER_STATUS_ON_SUCCESS[command]})
         else:
             log.info("Job %d failed with exit code %d", job_id, proc.returncode)
             client.patch(f"{api_url}/jobs/{job_id}", json={
                 "status": "failed",
                 "result_json": json.dumps({"exit_code": proc.returncode}),
             })
+            if command in SERVER_STATUS_ON_START:
+                client.patch(f"{api_url}/servers/{server_name}/status",
+                             json={"status": "stopped"})
 
     except FileNotFoundError:
         log.error("Command not found: %s", cli_args[0])

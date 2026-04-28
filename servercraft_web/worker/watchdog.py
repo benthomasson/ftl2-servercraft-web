@@ -109,6 +109,11 @@ def run_watchdog(api_url: str, api_key: str, poll_interval: int = 30) -> None:
             resp.raise_for_status()
             servers = resp.json()
 
+            running = [s for s in servers if s.get("status") in ("running", "launching")]
+            msg = f"Poll: {len(servers)} servers, {len(running)} running"
+            log.info(msg)
+            print(msg, flush=True)
+
             for server in servers:
                 name = server["name"]
                 status = server.get("status", "stopped")
