@@ -102,8 +102,10 @@ def run_watchdog(api_url: str, api_key: str, poll_interval: int = 30,
 
     empty_since: dict[str, float] = {}
     unreachable_count: dict[str, int] = {}
+    first_seen: dict[str, float] = {}
+    startup_window = 600
 
-    msg = f"Watchdog started, polling {api_url} every {poll_interval}s (grace={grace_period}s)"
+    msg = f"Watchdog started, polling {api_url} every {poll_interval}s (grace={grace_period}s, startup={startup_window}s)"
     log.info(msg)
     print(msg)
 
@@ -133,6 +135,18 @@ def run_watchdog(api_url: str, api_key: str, poll_interval: int = 30,
 
                 if not ip:
                     log.info("%s: no IP address, skipping", name)
+                    continue
+
+                if name not in first_seen:
+                    first_seen[name] = time.time()
+                    log.info("%s: first seen, startup window %ds", name, startup_window)
+                    print(f"  {name}: first seen, startup window {startup_window}s")
+
+                age = time.time() - first_seen[name]
+                if age < startup_window:
+                    remaining = startup_window - age
+                    log.info("%s: in startup window (%.0fs remaining)", name, remaining)
+                    print(f"  {name}: in startup window ({remaining:.0f}s remaining)")
                     continue
 
                 get_count = SCRIPT_MAP.get(script, _get_minecraft_player_count)
@@ -195,6 +209,9 @@ def run_watchdog(api_url: str, api_key: str, poll_interval: int = 30,
             for stale in list(unreachable_count.keys()):
                 if stale not in active_names:
                     unreachable_count.pop(stale)
+            for stale in list(first_seen.keys()):
+                if stale not in active_names:
+                    first_seen.pop(stale)
 
         except httpx.HTTPError as e:
             log.error("API error: %s", e)
