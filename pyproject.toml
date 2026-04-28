@@ -21,6 +21,7 @@ dependencies = [
 [project.scripts]
 servercraft-web = "servercraft_web:cli"
 servercraft-worker = "servercraft_web.worker:cli"
+servercraft-watchdog = "servercraft_web.worker:watchdog_cli"
 
 [tool.hatch.build.targets.wheel]
 packages = ["servercraft_web"]

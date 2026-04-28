@@ -1,12 +1,30 @@
 """Worker job runner — polls API for pending jobs, dispatches CLI commands."""
 
+import datetime
 import json
+import logging
 import os
 import subprocess
 import time
 from pathlib import Path
 
 import httpx
+
+LOG_DIR = Path("logs")
+
+
+def _make_logger(job_id: int, server_name: str, command: str) -> logging.Logger:
+    """Create a file logger for a specific job."""
+    LOG_DIR.mkdir(exist_ok=True)
+    timestamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    log_path = LOG_DIR / f"job-{job_id}-{command}-{server_name}-{timestamp}.log"
+    logger = logging.getLogger(f"job.{job_id}")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    handler = logging.FileHandler(log_path)
+    handler.setFormatter(logging.Formatter("%(asctime)s  %(message)s", datefmt="%Y-%m-%d %H:%M:%S"))
+    logger.addHandler(handler)
+    return logger
 
 FTL2_SERVERCRAFT_DIR = Path.home() / "git" / "ftl2-servercraft"
 FTL2_SERVERCRAFT_BIN = FTL2_SERVERCRAFT_DIR / ".venv" / "bin" / "ftl2-servercraft"
@@ -56,11 +74,13 @@ def _run_job(client: httpx.Client, api_url: str, job: dict) -> None:
     command = job["command"]
     params = json.loads(job["params_json"]) if job.get("params_json") else None
 
-    # Claim the job
+    log = _make_logger(job_id, server_name, command)
+    log.info("Job %d started: %s %s", job_id, command, server_name)
+
     client.patch(f"{api_url}/jobs/{job_id}", json={"status": "running"})
 
-    # Build CLI command
     cli_args = _build_cli_args(command, server_name, params)
+    log.info("CLI: %s", " ".join(cli_args))
 
     env = _load_env()
 
@@ -77,36 +97,40 @@ def _run_job(client: httpx.Client, api_url: str, job: dict) -> None:
         log_buffer = []
         for line in proc.stdout:
             line = line.rstrip("\n")
+            log.info("%s", line)
+            print(f"  [{job_id}] {line}")
             log_buffer.append(line)
 
-            # Flush logs in batches of 10 or after accumulation
             if len(log_buffer) >= 10:
                 client.post(f"{api_url}/jobs/{job_id}/logs", json={"messages": log_buffer})
                 log_buffer = []
 
-        # Flush remaining logs
         if log_buffer:
             client.post(f"{api_url}/jobs/{job_id}/logs", json={"messages": log_buffer})
 
         proc.wait()
 
         if proc.returncode == 0:
+            log.info("Job %d completed successfully", job_id)
             client.patch(f"{api_url}/jobs/{job_id}", json={
                 "status": "completed",
                 "result_json": json.dumps({"exit_code": 0}),
             })
         else:
+            log.info("Job %d failed with exit code %d", job_id, proc.returncode)
             client.patch(f"{api_url}/jobs/{job_id}", json={
                 "status": "failed",
                 "result_json": json.dumps({"exit_code": proc.returncode}),
             })
 
     except FileNotFoundError:
+        log.error("Command not found: %s", cli_args[0])
         client.patch(f"{api_url}/jobs/{job_id}", json={
             "status": "failed",
             "result_json": json.dumps({"error": f"Command not found: {cli_args[0]}"}),
         })
     except Exception as e:
+        log.error("Job %d error: %s", job_id, e)
         client.patch(f"{api_url}/jobs/{job_id}", json={
             "status": "failed",
             "result_json": json.dumps({"error": str(e)}),
