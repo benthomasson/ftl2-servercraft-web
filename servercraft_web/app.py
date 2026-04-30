@@ -8,7 +8,8 @@ from starlette.middleware.sessions import SessionMiddleware
 from authlib.integrations.starlette_client import OAuth
 
 from .config import get_api_key, get_secret_key, get_google_client_id, get_google_client_secret
-from .db import init_db
+from .db import init_db, get_db
+from .rbac import UserInfo, Role
 from .routes import servers, jobs, health
 from .auth import router as auth_router
 
@@ -33,11 +34,26 @@ security = HTTPBearer(auto_error=False)
 async def verify_auth(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
-):
+) -> UserInfo:
     if credentials and credentials.credentials == get_api_key():
-        return "worker"
-    if email := request.session.get("user_email"):
-        return email
+        user = UserInfo(identity="worker", role=Role.WORKER)
+        request.state.user = user
+        return user
+
+    email = request.session.get("user_email")
+    if email:
+        with get_db() as db:
+            row = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=403, detail="User not registered")
+        user = UserInfo(
+            identity=email,
+            role=row["role"],
+            display_name=row["display_name"],
+        )
+        request.state.user = user
+        return user
+
     raise HTTPException(status_code=401, detail="Not authenticated")
 
 

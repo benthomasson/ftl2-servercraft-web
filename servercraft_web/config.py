@@ -37,6 +37,10 @@ def get_google_client_secret() -> str:
     return val
 
 
+def get_admin_email() -> str:
+    return os.environ.get("SERVERCRAFT_ADMIN_EMAIL", "")
+
+
 def get_allowed_emails() -> set[str]:
     val = os.environ.get("ALLOWED_EMAILS", "")
     if not val:

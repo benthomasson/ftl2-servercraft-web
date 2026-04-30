@@ -2,10 +2,11 @@
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from ..db import get_db
 from ..models import JobCreate, JobUpdate, JobLogBatch
+from ..rbac import Action, has_permission, require_action
 
 router = APIRouter()
 
@@ -15,7 +16,15 @@ def _row_to_dict(row) -> dict:
 
 
 @router.post("/jobs")
-async def create_job(body: JobCreate):
+async def create_job(request: Request, body: JobCreate):
+    user = request.state.user
+    if body.command == "stop":
+        if not has_permission(user.role, Action.STOP):
+            raise HTTPException(status_code=403, detail="Not allowed to stop servers")
+    else:
+        if not has_permission(user.role, Action.LAUNCH):
+            raise HTTPException(status_code=403, detail="Not allowed to launch jobs")
+
     with get_db() as db:
         # Verify server exists
         row = db.execute("SELECT name FROM servers WHERE name = ?", (body.server_name,)).fetchone()
@@ -36,7 +45,7 @@ async def create_job(body: JobCreate):
     return job
 
 
-@router.get("/jobs")
+@router.get("/jobs", dependencies=[Depends(require_action(Action.READ))])
 async def list_jobs(status: str | None = Query(None)):
     with get_db() as db:
         if status:
@@ -48,7 +57,7 @@ async def list_jobs(status: str | None = Query(None)):
         return [_row_to_dict(r) for r in rows]
 
 
-@router.get("/jobs/{job_id}")
+@router.get("/jobs/{job_id}", dependencies=[Depends(require_action(Action.READ))])
 async def get_job(job_id: int):
     with get_db() as db:
         row = db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
@@ -64,7 +73,7 @@ async def get_job(job_id: int):
         return result
 
 
-@router.patch("/jobs/{job_id}")
+@router.patch("/jobs/{job_id}", dependencies=[Depends(require_action(Action.UPDATE_JOB))])
 async def update_job(job_id: int, body: JobUpdate):
     now = datetime.now(timezone.utc).isoformat()
     with get_db() as db:
@@ -103,7 +112,7 @@ async def update_job(job_id: int, body: JobUpdate):
     return {"id": job_id, "status": "ok"}
 
 
-@router.post("/jobs/{job_id}/logs")
+@router.post("/jobs/{job_id}/logs", dependencies=[Depends(require_action(Action.UPDATE_JOB))])
 async def post_job_logs(job_id: int, body: JobLogBatch):
     with get_db() as db:
         row = db.execute("SELECT id FROM jobs WHERE id = ?", (job_id,)).fetchone()

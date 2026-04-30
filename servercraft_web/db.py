@@ -37,6 +37,14 @@ CREATE TABLE IF NOT EXISTS job_logs (
     message TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS users (
+    email TEXT PRIMARY KEY,
+    role TEXT NOT NULL DEFAULT 'player',
+    display_name TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -50,10 +58,51 @@ def _get_connection() -> sqlite3.Connection:
 
 
 def init_db() -> None:
-    """Create tables if they don't exist."""
+    """Create tables if they don't exist, seed initial users."""
     conn = _get_connection()
     conn.executescript(SCHEMA)
     conn.close()
+    _seed_users()
+    _ensure_admin()
+
+
+def _seed_users() -> None:
+    """Seed users from ALLOWED_EMAILS env var if users table is empty."""
+    from .config import get_allowed_emails
+    allowed = get_allowed_emails()
+    if not allowed:
+        return
+    conn = _get_connection()
+    try:
+        count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        if count > 0:
+            return
+        for email in allowed:
+            conn.execute(
+                "INSERT OR IGNORE INTO users (email, role) VALUES (?, ?)",
+                (email, "player"),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _ensure_admin() -> None:
+    """Ensure the admin email from env var has admin role."""
+    from .config import get_admin_email
+    admin_email = get_admin_email().strip().lower()
+    if not admin_email:
+        return
+    conn = _get_connection()
+    try:
+        conn.execute(
+            "INSERT INTO users (email, role) VALUES (?, ?) "
+            "ON CONFLICT(email) DO UPDATE SET role = ?",
+            (admin_email, "admin", "admin"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 @contextmanager
