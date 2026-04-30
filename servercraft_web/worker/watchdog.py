@@ -193,9 +193,9 @@ def run_watchdog(api_url: str, api_key: str, poll_interval: int = 30,
                     log.info("%s: unreachable (%d consecutive)", name, uc)
                     print(f"  {name}: unreachable ({uc} consecutive)")
 
-                    if uc >= 3:
-                        log.info("%s: unreachable 3 times, posting stop job", name)
-                        print(f"  {name}: unreachable 3 times, posting stop job")
+                    if uc >= 20:
+                        log.info("%s: unreachable 20 times, posting stop job", name)
+                        print(f"  {name}: unreachable 20 times, posting stop job")
                         client.post(f"{api_url}/jobs",
                                     json={"server_name": name, "command": "stop"})
                         client.patch(f"{api_url}/servers/{name}/status",
